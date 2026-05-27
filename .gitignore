@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+.venv/
+venv/
+env/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build outputs
+dist/
+build/
+coverage/
+
+# Android / Gradle
+android-app/.gradle/
+android-app/**/build/
+android-app/local.properties
+android-app/.idea/
+*.iml
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPS Mock Tool</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:    #0d1117;
+  --panel: #161b22;
+  --card:  #1c2230;
+  --border:#21334a;
+  --accent:#00b4d8;
+  --green: #39d353;
+  --red:   #f85149;
+  --warn:  #d29922;
+  --text:  #c9d1d9;
+  --muted: #6e7681;
+}
+
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 13px; }
+
+/* Layout */
+.app { display: flex; flex-direction: column; height: 100vh; }
+
+.topbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  z-index: 1000;
+}
+.topbar h1 { font-size: 14px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.topbar .coords-live { font-family: monospace; font-size: 12px; color: var(--green); margin-left: 8px; }
+.topbar .hint { margin-left: auto; font-size: 11px; color: var(--muted); }
+
+.body { display: flex; flex: 1; overflow: hidden; }
+
+#map { flex: 1; min-width: 0; }
+
+.sidebar {
+  width: 300px; flex-shrink: 0;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px;
+}
+
+/* Cards */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.card-title {
+  font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .8px; color: var(--accent); margin-bottom: 8px;
+}
+
+/* Form controls */
+.fc {
+  width: 100%;
+  background: var(--bg); border: 1px solid var(--border);
+  color: var(--text); border-radius: 5px;
+  padding: 5px 8px; font-size: 12px;
+  outline: none; transition: border-color .15s;
+}
+.fc:focus { border-color: var(--accent); }
+.fc option { background: var(--bg); }
+select.fc { cursor: pointer; }
+
+/* Buttons */
+.btn { border: none; border-radius: 5px; font-size: 12px; font-weight: 600; padding: 5px 12px; cursor: pointer; transition: opacity .15s; }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn-accent  { background: var(--accent); color: #0d1117; }
+.btn-accent:hover:not(:disabled) { opacity: .85; }
+.btn-ghost   { background: var(--border); color: var(--text); }
+.btn-ghost:hover:not(:disabled) { background: #2d3748; }
+.btn-green   { background: #1f6b2e; color: #39d353; border: 1px solid #39d353; }
+.btn-green:hover:not(:disabled) { background: #2d9e40; color: #fff; }
+.btn-red     { background: #4a1515; color: var(--red); border: 1px solid var(--red); }
+.btn-red:hover:not(:disabled)   { background: #7a2020; color: #fff; }
+.btn-icon    { background: var(--border); color: var(--text); padding: 5px 8px; border-radius: 5px; border: none; cursor: pointer; font-size: 13px; }
+.btn-icon:hover { background: #2d3748; }
+
+/* Mode toggle */
+.mode-toggle { display: flex; gap: 4px; }
+.mode-btn {
+  flex: 1; padding: 5px; text-align: center; border-radius: 5px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+  cursor: pointer; font-size: 12px; font-weight: 600; transition: all .15s;
+}
+.mode-btn.active { background: var(--accent); border-color: var(--accent); color: #0d1117; }
+
+/* Status dot */
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.dot-ok   { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.dot-err  { background: var(--red); }
+.dot-idle { background: var(--muted); }
+
+/* Coord display */
+.coord-box {
+  background: var(--bg); border-radius: 5px; padding: 6px 10px;
+  font-family: monospace; font-size: 12px; color: var(--green);
+  border: 1px solid var(--border);
+}
+
+/* Waypoint list */
+.wp-item {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--bg); border-radius: 4px; padding: 4px 8px;
+  margin-bottom: 3px; font-size: 11px;
+}
+.wp-num {
+  background: #ff6b35; color: #fff; border-radius: 50%;
+  width: 18px; height: 18px; display: flex; align-items: center;
+  justify-content: center; font-size: 10px; font-weight: 700; flex-shrink: 0;
+}
+.wp-del { color: var(--red); cursor: pointer; margin-left: auto; opacity: .6; }
+.wp-del:hover { opacity: 1; }
+
+/* Output log */
+.log-box {
+  background: var(--bg); border-radius: 5px; padding: 8px;
+  font-family: 'Cascadia Code', 'Consolas', monospace; font-size: 11px;
+  color: #88ff88; max-height: 130px; overflow-y: auto;
+  white-space: pre-wrap; word-break: break-all;
+  border: 1px solid var(--border);
+  line-height: 1.5;
+}
+
+/* Search results */
+.sr-item {
+  padding: 5px 8px; border-radius: 4px; cursor: pointer;
+  font-size: 11px; color: var(--muted); background: var(--bg);
+  border: 1px solid var(--border); margin-bottom: 3px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  transition: background .1s;
+}
+.sr-item:hover { background: var(--border); color: var(--text); }
+
+/* Pulse animation for live marker */
+@keyframes gps-pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(0,180,216,.6); }
+  70%  { box-shadow: 0 0 0 10px rgba(0,180,216,0); }
+  100% { box-shadow: 0 0 0 0 rgba(0,180,216,0); }
+}
+.gps-dot {
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--accent); border: 2px solid #fff;
+  animation: gps-pulse 1.8s infinite;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* Leaflet dark override */
+.leaflet-container { background: #111827; }
+.leaflet-control-zoom a { background: var(--card) !important; color: var(--text) !important; border-color: var(--border) !important; }
+.leaflet-control-zoom a:hover { background: var(--border) !important; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Top bar -->
+  <div class="topbar">
+    <span style="font-size:18px">📍</span>
+    <h1>GPS Mock Tool</h1>
+    <span id="adb-dot" class="dot dot-idle"></span>
+    <span id="adb-label" style="font-size:11px;color:var(--muted)">Checking ADB…</span>
+    <span class="coords-live" id="live-coords">—</span>
+    <span class="hint" id="hint-text">Click map to set location</span>
+  </div>
+
+  <div class="body">
+    <div id="map"></div>
+
+    <div class="sidebar">
+
+      <!-- Device -->
+      <div class="card">
+        <div class="card-title">Android Device</div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <select id="device-select" class="fc" style="flex:1">
+            <option value="">— no device —</option>
+          </select>
+          <button class="btn-icon" onclick="loadDevices()" title="Refresh devices">⟳</button>
+        </div>
+      </div>
+
+      <!-- ADB Method -->
+      <div class="card">
+        <div class="card-title">ADB Method</div>
+        <select id="method-select" class="fc">
+          <option value="auto">Auto (try all)</option>
+          <option value="emulator">Emulator — emu geo fix</option>
+          <option value="shell">Shell — adb shell geo fix</option>
+          <option value="intent">Intent broadcast (mock GPS app)</option>
+        </select>
+        <div style="font-size:10px;color:var(--muted);margin-top:6px;line-height:1.6">
+          <b style="color:var(--accent)">Emulator</b> — Android Studio AVD<br>
+          <b style="color:var(--accent)">Shell</b> — real device / custom ROM<br>
+          <b style="color:var(--accent)">Intent</b> — real device + mock GPS app
+        </div>
+      </div>
+
+      <!-- Mode -->
+      <div class="card">
+        <div class="card-title">Mode</div>
+        <div class="mode-toggle">
+          <div class="mode-btn active" id="btn-mode-point" onclick="setMode('point')">📍 Point</div>
+          <div class="mode-btn"        id="btn-mode-route" onclick="setMode('route')">🛣 Route</div>
+        </div>
+      </div>
+
+      <!-- Point panel -->
+      <div class="card" id="point-panel">
+        <div class="card-title">Location</div>
+        <div class="coord-box mb-2" id="coord-display">Lat — &nbsp; Lon —</div>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px">
+          <input type="text" id="inp-full" class="fc" placeholder="full: 35.414202,138.620962"
+                 inputmode="decimal" oninput="markManualLocationSource('full')">
+          <div style="display:flex;gap:6px">
+            <input type="number" id="inp-x" class="fc" placeholder="x" step="0.000001"
+                   oninput="markManualLocationSource('xy')" style="flex:1">
+            <input type="number" id="inp-y" class="fc" placeholder="y" step="0.000001"
+                   oninput="markManualLocationSource('xy')" style="flex:1">
+          </div>
+        </div>
+        <button class="btn btn-accent w-100" onclick="setLocationManual()">Set Location</button>
+      </div>
+
+      <!-- Search -->
+      <div class="card">
+        <div class="card-title">Search Address</div>
+        <div style="display:flex;gap:6px;margin-bottom:6px">
+          <input type="text" id="search-inp" class="fc" style="flex:1" placeholder="Place name or address…"
+                 onkeydown="if(event.key==='Enter')searchPlace()">
+          <button class="btn btn-accent" onclick="searchPlace()">Go</button>
+        </div>
+        <div id="search-results"></div>
+      </div>
+
+      <!-- Route panel -->
+      <div class="card" id="route-panel" style="display:none">
+        <div class="card-title">Route Simulation</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+          <span style="color:var(--muted);white-space:nowrap">Speed</span>
+          <input type="number" id="speed-inp" class="fc" value="60" min="1" max="999" style="width:70px">
+          <span style="color:var(--muted)">km/h</span>
+        </div>
+        <div id="wps-list" style="margin-bottom:8px">
+          <div style="font-size:11px;color:var(--muted);font-style:italic">Click map to add waypoints…</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button id="btn-play" class="btn btn-green" style="flex:1" onclick="startSimulation()">▶ Play</button>
+          <button id="btn-stop" class="btn btn-red"   style="flex:1" onclick="stopSimulation()" disabled>■ Stop</button>
+          <button class="btn-icon" onclick="clearRoute()" title="Clear route">✕</button>
+        </div>
+        <div id="sim-msg" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
+      </div>
+
+      <!-- ADB output -->
+      <div class="card">
+        <div class="card-title">ADB Output</div>
+        <div id="log-box" class="log-box">Ready.</div>
+      </div>
+
+    </div><!-- /sidebar -->
+  </div><!-- /body -->
+</div><!-- /app -->
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── Init map ──────────────────────────────────────────────────────────────────
+const INIT_LAT = {{ init_lat }};
+const INIT_LON = {{ init_lon }};
+
+const map = L.map('map', { center: [INIT_LAT, INIT_LON], zoom: 13, zoomControl: true });
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; <a href="https://carto.com">CARTO</a> &copy; <a href="https://openstreetmap.org">OSM</a>',
+  subdomains: 'abcd', maxZoom: 20
+}).addTo(map);
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let mode = 'point';
+let liveMarker = null;
+let routeMarkers = [];
+let routeLine = null;
+let waypoints = [];
+let simRunning = false;
+let simPoll = null;
+let manualLocationSource = 'full';
+
+// ── Marker icons ──────────────────────────────────────────────────────────────
+const liveIcon = L.divIcon({
+  className: '', iconSize: [14, 14], iconAnchor: [7, 7],
+  html: '<div class="gps-dot"></div>'
+});
+
+function wpIcon(n) {
+  return L.divIcon({
+    className: '',
+    iconSize: [22, 22], iconAnchor: [11, 11],
+    html: `<div style="background:#ff6b35;color:#fff;border-radius:50%;width:22px;height:22px;
+                display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;
+                border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.5)">${n}</div>`
+  });
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function setLiveMarker(lat, lon) {
+  if (liveMarker) map.removeLayer(liveMarker);
+  liveMarker = L.marker([lat, lon], { icon: liveIcon }).addTo(map);
+  document.getElementById('coord-display').textContent = `Lat ${lat.toFixed(6)}   Lon ${lon.toFixed(6)}`;
+  document.getElementById('live-coords').textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  document.getElementById('inp-full').value = `${lat.toFixed(6)},${lon.toFixed(6)}`;
+  document.getElementById('inp-x').value = lat.toFixed(6);
+  document.getElementById('inp-y').value = lon.toFixed(6);
+}
+
+function log(msg) {
+  const el = document.getElementById('log-box');
+  const t = new Date().toLocaleTimeString();
+  el.textContent = `[${t}] ${msg}\n` + el.textContent.slice(0, 2000);
+}
+
+// ── Map click ─────────────────────────────────────────────────────────────────
+map.on('click', e => {
+  const { lat, lng } = e.latlng;
+  if (mode === 'point') {
+    setLiveMarker(lat, lng);
+    sendLocation(lat, lng);
+  } else {
+    addWaypoint(lat, lng);
+  }
+});
+
+// ── Point mode ────────────────────────────────────────────────────────────────
+async function sendLocation(lat, lon) {
+  const device = document.getElementById('device-select').value || null;
+  const method = document.getElementById('method-select').value;
+  log(`Sending ${lat.toFixed(5)}, ${lon.toFixed(5)} via ${method}…`);
+  try {
+    const r = await fetch('/api/location', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat, lon, device_id: device, method })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      log(`✓ [${d.method_used}] ${d.out || 'OK'}`);
+    } else {
+      log(`✗ [${d.method_used}] ${d.err || d.error || 'Failed'}`);
+    }
+  } catch (e) {
+    log(`Error: ${e.message}`);
+  }
+}
+
+function markManualLocationSource(source) {
+  manualLocationSource = source;
+}
+
+function normalizeManualLocation(lat, lon) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
+function parseFullLocationInput() {
+  const fullInput = document.getElementById('inp-full').value.trim();
+  const pair = fullInput.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  return pair ? normalizeManualLocation(parseFloat(pair[1]), parseFloat(pair[2])) : null;
+}
+
+function parseXYLocationInput() {
+  const x = parseFloat(document.getElementById('inp-x').value);
+  const y = parseFloat(document.getElementById('inp-y').value);
+  return normalizeManualLocation(x, y);
+}
+
+function parseManualLocation() {
+  const primary = manualLocationSource === 'xy' ? parseXYLocationInput() : parseFullLocationInput();
+  return primary || parseXYLocationInput() || parseFullLocationInput();
+}
+
+function setLocationManual() {
+  const loc = parseManualLocation();
+  if (!loc) return;
+  const { lat, lon } = loc;
+  setLiveMarker(lat, lon);
+  map.panTo([lat, lon]);
+  sendLocation(lat, lon);
+}
+
+// ── Route mode ────────────────────────────────────────────────────────────────
+function addWaypoint(lat, lng) {
+  waypoints.push({ lat, lng });
+  routeMarkers.push(L.marker([lat, lng], { icon: wpIcon(waypoints.length) }).addTo(map));
+  updateRouteLine();
+  renderWpList();
+}
+
+function updateRouteLine() {
+  if (routeLine) map.removeLayer(routeLine);
+  if (waypoints.length >= 2) {
+    routeLine = L.polyline(waypoints.map(w => [w.lat, w.lng]), {
+      color: '#ff6b35', weight: 3, opacity: .8, dashArray: '6 4'
+    }).addTo(map);
+  }
+}
+
+function renderWpList() {
+  const el = document.getElementById('wps-list');
+  if (!waypoints.length) {
+    el.innerHTML = '<div style="font-size:11px;color:var(--muted);font-style:italic">Click map to add waypoints…</div>';
+    return;
+  }
+  el.innerHTML = waypoints.map((w, i) => `
+    <div class="wp-item">
+      <span class="wp-num">${i + 1}</span>
+      <span style="flex:1;color:var(--muted)">${w.lat.toFixed(4)}, ${w.lng.toFixed(4)}</span>
+      <span class="wp-del" onclick="removeWaypoint(${i})">✕</span>
+    </div>`).join('');
+}
+
+function removeWaypoint(i) {
+  waypoints.splice(i, 1);
+  routeMarkers.forEach(m => map.removeLayer(m));
+  routeMarkers = [];
+  waypoints.forEach((w, idx) => {
+    routeMarkers.push(L.marker([w.lat, w.lng], { icon: wpIcon(idx + 1) }).addTo(map));
+  });
+  updateRouteLine();
+  renderWpList();
+}
+
+function clearRoute() {
+  stopSimulation();
+  waypoints = [];
+  routeMarkers.forEach(m => map.removeLayer(m));
+  routeMarkers = [];
+  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+  renderWpList();
+}
+
+async function startSimulation() {
+  if (waypoints.length < 2) { log('Need at least 2 waypoints'); return; }
+  const device = document.getElementById('device-select').value || null;
+  const method = document.getElementById('method-select').value;
+  const speed  = parseFloat(document.getElementById('speed-inp').value) || 60;
+  try {
+    const r = await fetch('/api/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ waypoints, speed, device_id: device, method })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      simRunning = true;
+      document.getElementById('btn-play').disabled = true;
+      document.getElementById('btn-stop').disabled = false;
+      document.getElementById('sim-msg').textContent = `Simulating at ${speed} km/h…`;
+      log(`Route started — ${waypoints.length} waypoints, ${speed} km/h`);
+      simPoll = setInterval(pollSim, 1000);
+    } else {
+      log(`✗ ${d.err}`);
+    }
+  } catch (e) { log(`Error: ${e.message}`); }
+}
+
+async function stopSimulation() {
+  await fetch('/api/simulate', { method: 'DELETE' }).catch(() => {});
+  simRunning = false;
+  clearInterval(simPoll);
+  document.getElementById('btn-play').disabled = false;
+  document.getElementById('btn-stop').disabled = true;
+  document.getElementById('sim-msg').textContent = 'Stopped.';
+  log('Simulation stopped');
+}
+
+async function pollSim() {
+  try {
+    const r = await fetch('/api/simulate/status');
+    const d = await r.json();
+    if (d.location) setLiveMarker(d.location.lat, d.location.lon);
+    if (!d.running && simRunning) {
+      simRunning = false;
+      clearInterval(simPoll);
+      document.getElementById('btn-play').disabled = false;
+      document.getElementById('btn-stop').disabled = true;
+      document.getElementById('sim-msg').textContent = 'Route completed.';
+      log('Route simulation completed');
+    }
+  } catch (_) {}
+}
+
+// ── Mode switch ───────────────────────────────────────────────────────────────
+function setMode(m) {
+  mode = m;
+  document.getElementById('btn-mode-point').classList.toggle('active', m === 'point');
+  document.getElementById('btn-mode-route').classList.toggle('active', m === 'route');
+  document.getElementById('point-panel').style.display  = m === 'point' ? '' : 'none';
+  document.getElementById('route-panel').style.display  = m === 'route' ? '' : 'none';
+  document.getElementById('hint-text').textContent =
+    m === 'point' ? 'Click map to set location' : 'Click map to add route waypoints';
+}
+
+// ── Search ────────────────────────────────────────────────────────────────────
+async function searchPlace() {
+  const q = document.getElementById('search-inp').value.trim();
+  if (!q) return;
+  const el = document.getElementById('search-results');
+  el.innerHTML = '<div style="font-size:11px;color:var(--muted)">Searching…</div>';
+  try {
+    const r = await fetch('/api/geocode?' + new URLSearchParams({ q }));
+    const data = await r.json();
+    if (data.error) { el.innerHTML = `<div style="font-size:11px;color:var(--red)">${data.error}</div>`; return; }
+    if (!data.length) { el.innerHTML = '<div style="font-size:11px;color:var(--muted)">No results</div>'; return; }
+    el.innerHTML = data.map(item => `
+      <div class="sr-item" onclick="pickResult(${item.lat}, ${item.lon})"
+           title="${item.display_name}">
+        ${item.display_name.length > 55 ? item.display_name.slice(0, 55) + '…' : item.display_name}
+      </div>`).join('');
+  } catch (e) {
+    el.innerHTML = '<div style="font-size:11px;color:var(--red)">Search failed</div>';
+  }
+}
+
+function pickResult(lat, lon) {
+  lat = parseFloat(lat); lon = parseFloat(lon);
+  document.getElementById('search-results').innerHTML = '';
+  document.getElementById('search-inp').value = '';
+  map.setView([lat, lon], 15);
+  if (mode === 'point') {
+    setLiveMarker(lat, lon);
+    sendLocation(lat, lon);
+  } else {
+    addWaypoint(lat, lon);
+  }
+}
+
+// ── Devices ───────────────────────────────────────────────────────────────────
+async function loadDevices() {
+  const sel = document.getElementById('device-select');
+  sel.innerHTML = '<option value="">Loading…</option>';
+  try {
+    const r = await fetch('/api/devices');
+    const d = await r.json();
+    if (d.error) { sel.innerHTML = `<option value="">Error: ${d.error}</option>`; return; }
+    if (!d.devices.length) {
+      sel.innerHTML = '<option value="">No devices found</option>';
+      log('No ADB devices. Start an emulator or connect a device with USB debugging enabled.');
+      return;
+    }
+    sel.innerHTML = '<option value="">— select device —</option>' +
+      d.devices.map(x => `<option value="${x.id}">${x.name}  (${x.id})</option>`).join('');
+    if (d.devices.length === 1) sel.value = d.devices[0].id;
+    log(`Found ${d.devices.length} device(s)`);
+  } catch (e) {
+    sel.innerHTML = '<option value="">Failed</option>';
+  }
+}
+
+// ── ADB status ────────────────────────────────────────────────────────────────
+async function checkAdb() {
+  try {
+    const r = await fetch('/api/adb');
+    const d = await r.json();
+    const dot   = document.getElementById('adb-dot');
+    const label = document.getElementById('adb-label');
+    if (d.found) {
+      dot.className   = 'dot dot-ok';
+      label.textContent = `ADB: ${d.path}`;
+      loadDevices();
+    } else {
+      dot.className   = 'dot dot-err';
+      label.textContent = 'ADB not found — install Android platform-tools and add to PATH';
+      label.style.color = 'var(--red)';
+    }
+  } catch (_) {}
+}
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+setLiveMarker(INIT_LAT, INIT_LON);
+checkAdb();
+</script>
+</body>
+</html>
